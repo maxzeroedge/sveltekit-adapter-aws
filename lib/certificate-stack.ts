@@ -23,8 +23,8 @@ export class AWSAdapterCertificateStack extends Stack {
     constructor(scope: Construct, id: string, props: AWSAdapterCertificateStackProps) {
         super(scope, id, props);
 
-        const [_, zoneName, ...MLDs] = props.FQDN?.split('.') || [];
-        const domainName = [zoneName, ...MLDs].join(".");
+        const [_, parsedZone, ...MLDs] = props.FQDN?.split('.') || [];
+        const domainName = props.zoneName || [parsedZone, ...MLDs].join(".");
 
         this.hostedZone = HostedZone.fromLookup(this, 'HostedZone', {
             domainName,
