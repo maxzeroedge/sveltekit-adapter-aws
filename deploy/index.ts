@@ -26,6 +26,7 @@ new AWSAdapterStack(app, process.env.STACKNAME!, {
   hostedZone,
   certificate,
   defaultStaticBehaviour: process.env.defaultStaticBehaviour === 'true',
+  redirectNonWwwToWww: process.env.REDIRECT_NON_WWW_TO_WWW === 'true',
   requestFunctionCode: process.env.requestFunctionCode,
   responseFunctionCode: process.env.responseFunctionCode,
   crossRegionReferences: true

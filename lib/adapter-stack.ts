@@ -33,6 +33,7 @@ export interface AWSAdapterStackProps extends StackProps {
   certificate: aws_certificatemanager.ICertificate;
   hostedZone: aws_route53.IHostedZone;
   defaultStaticBehaviour?: boolean;
+  redirectNonWwwToWww?: boolean;
   requestFunctionCode?: string;
   responseFunctionCode?: string;
 }
@@ -98,7 +99,7 @@ export class AWSAdapterStack extends Stack {
       protocolPolicy: aws_cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
     });
 
-    const httpOriginBehaviour: aws_cloudfront.AddBehaviorOptions = {
+    let httpOriginBehaviour: aws_cloudfront.AddBehaviorOptions = {
       compress: true,
       viewerProtocolPolicy: aws_cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
       allowedMethods: aws_cloudfront.AllowedMethods.ALLOW_ALL,
@@ -130,8 +131,60 @@ export class AWSAdapterStack extends Stack {
       cachePolicy: aws_cloudfront.CachePolicy.CACHING_OPTIMIZED,
     };
 
+    const redirectMarker = '//--{{redirectSnippet}}--';
+    let redirectSnippet = '';
+    let httpRedirectFunction: aws_cloudfront.Function | undefined;
+    if (props.redirectNonWwwToWww && FQDN?.startsWith('www.')) {
+      const targetHost = FQDN;
+      const apexHost = FQDN.substring(4).toLowerCase();
+      redirectSnippet = `const _req = typeof event !== 'undefined' ? event.request : request;
+const _headers = _req.headers || {};
+if (_headers.host && _headers.host.value.toLowerCase() === '${apexHost}') {
+    const qs = _req.querystring || {};
+    const qsKeys = Object.keys(qs);
+    const queryString = qsKeys.length
+        ? '?' + qsKeys.map((k) => {
+            const entry = qs[k];
+            if (entry.multiValue) {
+                return entry.multiValue.map((mv) => k + '=' + mv.value).join('&');
+            }
+            return k + '=' + entry.value;
+        }).join('&')
+        : '';
+    return {
+        statusCode: 301,
+        statusDescription: 'Moved Permanently',
+        headers: {
+            location: { value: 'https://${targetHost}' + _req.uri + queryString }
+        }
+    };
+}`;
+
+      const redirectFunctionCode = `function handler(event) {
+    ${redirectSnippet}
+    return event.request;
+}`;
+
+      httpRedirectFunction = new aws_cloudfront.Function(this, 'HttpRedirectFunction', {
+        code: aws_cloudfront.FunctionCode.fromInline(redirectFunctionCode),
+        functionName: id + 'HttpRedirectFunction',
+        runtime: aws_cloudfront.FunctionRuntime.JS_2_0,
+      });
+
+      httpOriginBehaviour = {
+        ...httpOriginBehaviour,
+        functionAssociations: [
+          {
+            eventType: aws_cloudfront.FunctionEventType.VIEWER_REQUEST,
+            function: httpRedirectFunction,
+          },
+        ],
+      };
+    }
+
     // Add Cloudfront Functions if needed
-    let functionAssociations: aws_cloudfront.FunctionAssociation[]  = [];
+    let functionAssociations: aws_cloudfront.FunctionAssociation[] = [];
+    let hasS3ViewerRequest = false;
     [
       [ props.requestFunctionCode, 'RequestFunction', aws_cloudfront.FunctionEventType.VIEWER_REQUEST ],
       [ props.responseFunctionCode, 'ResponseFunction', aws_cloudfront.FunctionEventType.VIEWER_RESPONSE ]
@@ -140,8 +193,20 @@ export class AWSAdapterStack extends Stack {
         v[0] = requestFunction;
       }
       if(v[0]) {
+        let code = v[0];
+        if (v[1] === 'RequestFunction') {
+          hasS3ViewerRequest = true;
+          if (redirectSnippet) {
+            if (!code.includes(redirectMarker)) {
+              throw new Error(
+                `requestFunctionCode must include '${redirectMarker}' before the return statement when redirectNonWwwToWww is enabled.`
+              );
+            }
+            code = code.replace(redirectMarker, redirectSnippet);
+          }
+        }
         const cloudfrontFunction = new aws_cloudfront.Function(this, 'S3' + v[1], {
-          code: aws_cloudfront.FunctionCode.fromInline(v[0]),
+          code: aws_cloudfront.FunctionCode.fromInline(code),
           functionName: id + v[1],
           runtime: aws_cloudfront.FunctionRuntime.JS_2_0
         });
@@ -152,7 +217,13 @@ export class AWSAdapterStack extends Stack {
           }
         );
       }
-    })
+    });
+    if (httpRedirectFunction && !hasS3ViewerRequest) {
+      functionAssociations.push({
+        eventType: aws_cloudfront.FunctionEventType.VIEWER_REQUEST,
+        function: httpRedirectFunction,
+      });
+    }
     if (functionAssociations.length) {
       s3OriginBehaviour = {
         ...s3OriginBehaviour,

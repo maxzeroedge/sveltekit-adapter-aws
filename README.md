@@ -45,6 +45,29 @@ export interface AWSAdapterProps {
   MEMORY_SIZE?: number; // Memory size of SSR lambda in MB (default 128 MB)
   LOG_RETENTION_DAYS?: number; // Log retention in days of SSR lambda (default 7 days)
   zoneName?: string; // The name of the hosted zone in Route 53 (defaults to the TLD from the FQDN)
+  defaultStaticBehaviour?: boolean; // Use S3 as default CloudFront behavior instead of SSR Lambda (default: false)
+  redirectNonWwwToWww?: boolean; // Redirect apex domain to www.<domain> via CloudFront Function 301 when FQDN starts with "www." (default: false)
+  requestFunctionCode?: string; // Custom CloudFront Functions JS 2.0 VIEWER_REQUEST code for S3 behaviors
+  responseFunctionCode?: string; // Custom CloudFront Functions JS 2.0 VIEWER_RESPONSE code for S3 behaviors
+}
+```
+
+### Non-www to www Redirect (`redirectNonWwwToWww`)
+
+When `redirectNonWwwToWww: true` is set and `FQDN` starts with `www.` (e.g. `www.example.com`), CloudFront redirects requests for the apex domain (`example.com`) to `https://www.example.com` with a `301 Moved Permanently` (preserving path and query string).
+
+Because CloudFront allows only one `VIEWER_REQUEST` function per cache behavior:
+- If you do **not** provide `requestFunctionCode`, the adapter automatically attaches the redirect logic to both SSR and S3 behaviors (injecting it into the built-in static request function when `defaultStaticBehaviour: true`).
+- If you **do** provide custom `requestFunctionCode` while `redirectNonWwwToWww: true` (with a `www.` `FQDN`), you **must** include the `//--{{redirectSnippet}}--` placeholder inside your `handler` before the `return` statement (ideally before any URI rewriting). Synthesis will throw an error if the placeholder is missing.
+
+Example custom `requestFunctionCode`:
+
+```javascript
+function handler(event) {
+  const request = event.request;
+  //--{{redirectSnippet}}--
+  // Your custom request logic here...
+  return request;
 }
 ```
 

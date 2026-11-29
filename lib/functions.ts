@@ -2,6 +2,7 @@
 export const requestFunction = `
 function handler(event) {
     const request = event.request;
+    //--{{redirectSnippet}}--
     const uri = (request.uri || '').split('?')[0];
     console.log(request.uri);
     if(!uri || uri === '/') {

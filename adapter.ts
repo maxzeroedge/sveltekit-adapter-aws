@@ -18,6 +18,7 @@ export interface AWSAdapterProps {
   zoneName?: string;
   certificateArn?: string;
   defaultStaticBehaviour?: boolean;
+  redirectNonWwwToWww?: boolean;
   requestFunctionCode?: string;
   responseFunctionCode?: string;
   env?: { [key: string]: string };
@@ -55,6 +56,7 @@ export function adapter({
   env = {},
   certificateArn = '',
   defaultStaticBehaviour = false,
+  redirectNonWwwToWww = false,
   requestFunctionCode = '',
   responseFunctionCode = '',
 }: AWSAdapterProps = {}) {
@@ -184,6 +186,7 @@ ${routes}
                 ZONE_NAME: zoneName,
                 certificateArn,
                 defaultStaticBehaviour: !!defaultStaticBehaviour ? "true": "false",
+                REDIRECT_NON_WWW_TO_WWW: redirectNonWwwToWww ? 'true' : 'false',
                 requestFunctionCode,
                 responseFunctionCode,
               },
